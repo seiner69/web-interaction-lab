@@ -108,10 +108,34 @@ function moveRecord(delta){recordIndex=(recordIndex+delta+7)%7;dragFraction=0;re
 $('#disc-prev').addEventListener('click',()=>{stopAuto();moveRecord(-1);});$('#disc-next').addEventListener('click',()=>{stopAuto();moveRecord(1);});
 discTrack.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();stopAuto();moveRecord(e.key==='ArrowRight'?1:-1);}});
 $('#effect-1').addEventListener('wheel',e=>{e.preventDefault();stopAuto();if(performance.now()<wheelLockedUntil)return;wheelAccumulator+=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(Math.abs(wheelAccumulator)>30){moveRecord(wheelAccumulator>0?1:-1);wheelAccumulator=0;wheelLockedUntil=performance.now()+300;}},{passive:false});
-discTrack.addEventListener('pointerdown',e=>{if(e.button!==0)return;stopAuto();discDrag={x:e.clientX,id:e.pointerId,moved:false};});
-discTrack.addEventListener('pointermove',e=>{if(!discDrag)return;const dx=e.clientX-discDrag.x;if(Math.abs(dx)>8){discDrag.moved=true;discTrack.setPointerCapture(e.pointerId);dragFraction=clamp(-dx/(discTrack.clientWidth*.25),-1.9,1.9);renderDiscs();}});
-discTrack.addEventListener('pointerup',()=>{if(discDrag?.moved){const delta=Math.abs(dragFraction)>.18?(dragFraction>0?Math.max(1,Math.round(dragFraction)):Math.min(-1,Math.round(dragFraction))):0;moveRecord(delta);suppressDiscClickUntil=performance.now()+300;}discDrag=null;dragFraction=0;});
-discTrack.addEventListener('pointercancel',()=>{discDrag=null;dragFraction=0;renderDiscs();});
+function cancelDiscDrag(){
+  if(!discDrag)return;
+  const drag=discDrag;discDrag=null;dragFraction=0;
+  if(drag.moved)suppressDiscClickUntil=performance.now()+300;
+  if(discTrack.hasPointerCapture(drag.id))discTrack.releasePointerCapture(drag.id);
+  renderDiscs();
+}
+function cancelMatchingDiscDrag(e){if(discDrag?.id===e.pointerId)cancelDiscDrag();}
+discTrack.addEventListener('dragstart',e=>e.preventDefault());
+discTrack.addEventListener('pointerdown',e=>{if(e.button!==0||discDrag)return;stopAuto();discDrag={x:e.clientX,id:e.pointerId,moved:false};});
+discTrack.addEventListener('pointermove',e=>{
+  if(!discDrag||e.pointerId!==discDrag.id)return;
+  if(!(e.buttons&1)){cancelDiscDrag();return;}
+  const dx=e.clientX-discDrag.x;
+  if(Math.abs(dx)>8){discDrag.moved=true;discTrack.setPointerCapture(e.pointerId);dragFraction=clamp(-dx/(discTrack.clientWidth*.25),-1.9,1.9);renderDiscs();}
+});
+discTrack.addEventListener('pointerup',e=>{
+  if(!discDrag||e.pointerId!==discDrag.id)return;
+  if(discDrag.moved){const delta=Math.abs(dragFraction)>.18?(dragFraction>0?Math.max(1,Math.round(dragFraction)):Math.min(-1,Math.round(dragFraction))):0;moveRecord(delta);}
+  cancelDiscDrag();
+});
+// Before capture starts, release can occur outside the track. Cancellation never selects a new record.
+window.addEventListener('pointerup',cancelMatchingDiscDrag);
+window.addEventListener('pointercancel',cancelMatchingDiscDrag);
+discTrack.addEventListener('pointercancel',cancelMatchingDiscDrag);
+discTrack.addEventListener('lostpointercapture',cancelMatchingDiscDrag);
+window.addEventListener('blur',cancelDiscDrag);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelDiscDrag();});
 /* Native-resolution reference frames show text divided by the same pane seams.
    Each tile clips an identical page layer in shared coordinates, then tilts separately. */
 const paneShapes=[
